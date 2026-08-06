@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>InkSight AI - Apple Pencil 實時手寫與卡點監測 Demo</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; touch-action: manipulation; }
+    #pencil-canvas { touch-action: none; cursor: crosshair; }
+  </style>
+</head>
+<body class="bg-[#F6F8FA] text-slate-800 min-h-screen flex flex-col">
+
+  <!-- 頂部導航列 -->
+  <header class="bg-[#1A2238] text-white px-6 py-3 flex justify-between items-center shadow-md">
+    <div class="flex items-center gap-2">
+      <div class="font-black text-xl tracking-tight">InkSight<span class="text-indigo-400">.AI</span></div>
+      <span class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full font-mono">GitHub.io Edge Engine</span>
+    </div>
+    <div class="flex items-center gap-3 text-xs">
+      <button onclick="switchRole('student')" id="btn-role-student" class="px-3 py-1.5 rounded-lg bg-[#3B49DF] text-white font-bold transition">iPad 學生作答模式</button>
+      <button onclick="switchRole('teacher')" id="btn-role-teacher" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-bold hover:bg-slate-700 transition">教師實時監控儀表板</button>
+    </div>
+  </header>
+
+  <!-- 主內容區域 -->
+  <main class="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- ================= 左側：iPad 學生作答畫板 ================= -->
+    <section id="student-view" class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col space-y-4">
+      <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+        <div>
+          <span class="text-xs font-bold text-[#3B49DF]">8A 數學班 · 王品皓 (#04)</span>
+          <h2 class="text-base font-extrabold text-slate-900">Q2. 配方法求解：$x^2 + 6x - 16 = 0$</h2>
+        </div>
+        <div class="flex gap-2">
+          <button id="tool-pen" onclick="setTool('pen')" class="px-3 py-1.5 bg-indigo-50 text-[#3B49DF] border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1">
+            <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i> 鋼筆
+          </button>
+          <button id="tool-eraser" onclick="setTool('eraser')" class="px-3 py-1.5 bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1">
+            <i data-lucide="eraser" class="w-3.5 h-3.5"></i> 板擦/塗改
+          </button>
+          <button onclick="clearCanvas()" class="px-3 py-1.5 bg-rose-50 text-rose-600 border border-rose-100 rounded-lg text-xs font-bold">清空</button>
+        </div>
+      </div>
+
+      <!-- Canvas 繪圖區域 -->
+      <div class="relative flex-1 min-h-[420px] bg-[#FAF8F5] rounded-xl border border-slate-200 overflow-hidden shadow-inner">
+        <canvas id="pencil-canvas" class="w-full h-full block"></canvas>
+        <div id="pause-warning" class="hidden absolute top-4 right-4 bg-rose-500 text-white text-xs px-3 py-1.5 rounded-lg font-bold shadow-lg animate-bounce flex items-center gap-1.5">
+          <i data-lucide="alert-circle" class="w-4 h-4"></i> 偵測到思考滯留中...
+        </div>
+      </div>
+
+      <div class="text-[11px] text-slate-400 flex justify-between items-center font-mono">
+        <span>支援 Apple Pencil 壓感、傾斜度與高頻率傳輸</span>
+        <span id="pencil-status">狀態：等待觸碰...</span>
+      </div>
+    </section>
+
+    <!-- ================= 右側：實時遙測數據與診斷大廳 ================= -->
+    <section id="telemetry-view" class="lg:col-span-5 space-y-4">
+      
+      <!-- 筆跡數據傳輸面板 -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+        <div class="flex justify-between items-center border-b border-slate-100 pb-2">
+          <h3 class="text-xs font-bold text-slate-800 flex items-center gap-2">
+            <i data-lucide="activity" class="w-4 h-4 text-[#3B49DF]"></i>
+            Apple Pencil 遙測數據流 (Telemetry Stream)
+          </h3>
+          <span class="text-[10px] bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded font-mono font-bold">LIVE SYNC</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 font-mono text-xs">
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+            <div class="text-slate-400 text-[10px]">即時壓感 (Pressure)</div>
+            <div class="text-base font-extrabold text-slate-800 mt-1" id="val-pressure">0.00</div>
+            <div class="w-full bg-slate-200 h-1.5 rounded-full mt-2 overflow-hidden">
+              <div id="bar-pressure" class="bg-[#3B49DF] h-full w-0 transition-all duration-75"></div>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+            <div class="text-slate-400 text-[10px]">當前思考停頓 (Pause)</div>
+            <div class="text-base font-extrabold text-slate-800 mt-1" id="val-pause">0.0 秒</div>
+            <div class="w-full bg-slate-200 h-1.5 rounded-full mt-2 overflow-hidden">
+              <div id="bar-pause" class="bg-rose-500 h-full w-0 transition-all duration-100"></div>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+            <div class="text-slate-400 text-[10px]">累積修改/塗改次數</div>
+            <div class="text-base font-extrabold text-slate-800 mt-1" id="val-erase">0 次</div>
+          </div>
+
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+            <div class="text-slate-400 text-[10px]">觸控媒介 (Input Device)</div>
+            <div class="text-xs font-bold text-indigo-600 mt-2" id="val-type">等待中...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI 即時診斷與引導 -->
+      <div class="bg-[#1A2238] text-white rounded-2xl p-5 shadow-sm space-y-3">
+        <div class="flex justify-between items-center border-b border-slate-700 pb-2">
+          <span class="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
+            <i data-lucide="brain-circuit" class="w-4 h-4"></i> InkSight AI 實時卡點分析
+          </span>
+          <span class="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded">PDPO 加密</span>
+        </div>
+
+        <div id="ai-status-card" class="bg-white/5 p-3.5 rounded-xl border border-white/10 space-y-1.5 text-xs">
+          <div class="font-bold text-emerald-400" id="ai-status-title">筆跡書寫流暢</div>
+          <p class="text-slate-300 text-[11px] leading-relaxed" id="ai-status-desc">學生正在進行正常的計算推導，未偵測到明顯概念停滯。</p>
+        </div>
+
+        <div id="ai-script-box" class="hidden bg-indigo-950/60 border border-indigo-500/30 p-3 rounded-xl space-y-1 text-xs">
+          <div class="text-[10px] font-bold text-indigo-300">💡 建議教師離座點撥話術：</div>
+          <div class="text-slate-200 italic text-[11px]" id="ai-script-text">「嘗試看看，如何把左邊的常數項移到等號右邊？」</div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    // State & Broadcast Channel API Setup (跨分頁通信)
+    const channel = new BroadcastChannel('inksight-telemetry-channel');
+    let currentRole = 'student';
+    let currentTool = 'pen';
+    let isDrawing = false;
+    let lastPoint = null;
+    
+    // Telemetry Trackers
+    let currentPressure = 0;
+    let pauseSeconds = 0;
+    let eraseCount = 0;
+    let pauseTimer = null;
+    let lastMoveTime = Date.now();
+
+    const canvas = document.getElementById('pencil-canvas');
+    const ctx = canvas.getContext('2d');
+
+    // Resizing Canvas
+    function resizeCanvas() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      redrawBackground();
+    }
+
+    function redrawBackground() {
+      ctx.fillStyle = '#FAF8F5';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // 繪製橫線格
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1;
+      for (let y = 40; y < canvas.height; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    setTimeout(resizeCanvas, 100);
+
+    // ================= Apple Pencil Pointer Event Handling =================
+    canvas.addEventListener('pointerdown', (e) => {
+      isDrawing = true;
+      lastPoint = { x: e.offsetX, y: e.offsetY };
+      updatePointerInfo(e);
+      resetPauseTimer();
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      resetPauseTimer();
+      updatePointerInfo(e);
+
+      if (!isDrawing) return;
+
+      const currentPoint = { x: e.offsetX, y: e.offsetY };
+      
+      ctx.beginPath();
+      ctx.moveTo(lastPoint.x, lastPoint.y);
+      ctx.lineTo(currentPoint.x, currentPoint.y);
+
+      if (currentTool === 'pen') {
+        ctx.strokeStyle = '#1A2238';
+        // 根據 Apple Pencil 壓感調節筆劃粗細
+        const pressure = e.pressure > 0 ? e.pressure : 0.5;
+        ctx.lineWidth = pressure * 6 + 1;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+      } else if (currentTool === 'eraser') {
+        ctx.strokeStyle = '#FAF8F5';
+        ctx.lineWidth = 24;
+        ctx.lineCap = 'round';
+      }
+
+      ctx.stroke();
+      lastPoint = currentPoint;
+
+      // 發送即時筆跡與 telemetry 數據
+      sendTelemetry({
+        type: 'draw',
+        x: currentPoint.x,
+        y: currentPoint.y,
+        pressure: e.pressure,
+        pointerType: e.pointerType,
+        tool: currentTool
+      });
+    });
+
+    canvas.addEventListener('pointerup', () => { isDrawing = false; });
+    canvas.addEventListener('pointerleave', () => { isDrawing = false; });
+
+    function updatePointerInfo(e) {
+      currentPressure = e.pressure || 0;
+      const pointerTypeStr = e.pointerType === 'pen' ? 'Apple Pencil / Stylus' : 'Touch / Mouse';
+      
+      document.getElementById('val-pressure').innerText = currentPressure.toFixed(2);
+      document.getElementById('bar-pressure').style.width = `${Math.min(currentPressure * 100, 100)}%`;
+      document.getElementById('val-type').innerText = pointerTypeStr;
+      document.getElementById('pencil-status').innerText = `裝置：${pointerTypeStr} | 座標: (${Math.round(e.offsetX)}, ${Math.round(e.offsetY)})`;
+    }
+
+    // ================= 卡點與停頓（Hesitation Engine）算法 =================
+    function resetPauseTimer() {
+      lastMoveTime = Date.now();
+      if (pauseSeconds >= 1.5) {
+        // 從停頓中恢復
+        pauseSeconds = 0;
+        document.getElementById('pause-warning').classList.add('hidden');
+        updateAIDiagnosis('normal');
+      }
+    }
+
+    setInterval(() => {
+      const now = Date.now();
+      const idleTime = (now - lastMoveTime) / 1000;
+
+      if (idleTime > 1.0) {
+        pauseSeconds = idleTime;
+        document.getElementById('val-pause').innerText = `${pauseSeconds.toFixed(1)} 秒`;
+        document.getElementById('bar-pause').style.width = `${Math.min((pauseSeconds / 10) * 100, 100)}%`;
+
+        if (pauseSeconds >= 3.0) {
+          document.getElementById('pause-warning').classList.remove('hidden');
+          updateAIDiagnosis('block');
+        } else if (pauseSeconds >= 1.5) {
+          updateAIDiagnosis('stuck');
+        }
+
+        sendTelemetry({
+          type: 'pause_update',
+          pauseSeconds: pauseSeconds,
+          eraseCount: eraseCount
+        });
+      }
+    }, 200);
+
+    // ================= 工具與動作控制 =================
+    function setTool(tool) {
+      currentTool = tool;
+      const penBtn = document.getElementById('tool-pen');
+      const eraserBtn = document.getElementById('tool-eraser');
+
+      if (tool === 'pen') {
+        penBtn.className = "px-3 py-1.5 bg-indigo-50 text-[#3B49DF] border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1";
+        eraserBtn.className = "px-3 py-1.5 bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1";
+      } else {
+        eraserBtn.className = "px-3 py-1.5 bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1";
+        penBtn.className = "px-3 py-1.5 bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1";
+        eraseCount++;
+        document.getElementById('val-erase').innerText = `${eraseCount} 次`;
+        sendTelemetry({ type: 'erase_increment', eraseCount: eraseCount });
+      }
+    }
+
+    function clearCanvas() {
+      redrawBackground();
+      eraseCount++;
+      document.getElementById('val-erase').innerText = `${eraseCount} 次`;
+      sendTelemetry({ type: 'clear' });
+    }
+
+    // ================= AI 實時診斷邏輯 =================
+    function updateAIDiagnosis(state) {
+      const title = document.getElementById('ai-status-title');
+      const desc = document.getElementById('ai-status-desc');
+      const scriptBox = document.getElementById('ai-script-box');
+
+      if (state === 'block') {
+        title.innerText = "🚨 嚴重卡關：停頓超過 3 秒";
+        title.className = "font-bold text-rose-400";
+        desc.innerText = "學生在配方法第二步（移項與平方展開）停頓過久，筆尖無移動，可能對等式平衡概念不理解。";
+        scriptBox.classList.remove('hidden');
+      } else if (state === 'stuck') {
+        title.innerText = "⚠️ 輕度猶豫：微幅停滯中";
+        title.className = "font-bold text-amber-400";
+        desc.innerText = "學生筆尖停留於畫板上，正思考下一步運算邏輯。";
+        scriptBox.classList.add('hidden');
+      } else {
+        title.innerText = "筆跡書寫流暢";
+        title.className = "font-bold text-emerald-400";
+        desc.innerText = "學生正在進行正常的計算推導，未偵測到明顯概念停滯。";
+        scriptBox.classList.add('hidden');
+      }
+    }
+
+    // ================= Telemetry Sync via BroadcastChannel =================
+    function sendTelemetry(data) {
+      channel.postMessage(data);
+    }
+
+    channel.onmessage = (event) => {
+      const data = event.data;
+      if (currentRole === 'teacher') {
+        if (data.type === 'pause_update') {
+          document.getElementById('val-pause').innerText = `${data.pauseSeconds.toFixed(1)} 秒`;
+          document.getElementById('bar-pause').style.width = `${Math.min((data.pauseSeconds / 10) * 100, 100)}%`;
+        } else if (data.type === 'erase_increment') {
+          document.getElementById('val-erase').innerText = `${data.eraseCount} 次`;
+        }
+      }
+    };
+
+    function switchRole(role) {
+      currentRole = role;
+      const studentBtn = document.getElementById('btn-role-student');
+      const teacherBtn = document.getElementById('btn-role-teacher');
+
+      if (role === 'student') {
+        studentBtn.className = "px-3 py-1.5 rounded-lg bg-[#3B49DF] text-white font-bold transition";
+        teacherBtn.className = "px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-bold hover:bg-slate-700 transition";
+      } else {
+        teacherBtn.className = "px-3 py-1.5 rounded-lg bg-[#3B49DF] text-white font-bold transition";
+        studentBtn.className = "px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-bold hover:bg-slate-700 transition";
+        alert('已切換為教師視角。可在另一個 iPad 或視窗打開同一 GitHub.io 頁面進行跨螢幕實時遙測展示！');
+      }
+    }
+
+    window.onload = () => {
+      lucide.createIcons();
+    };
+  </script>
+</body>
+</html>
