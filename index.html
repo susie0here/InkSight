@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>InkSight AI - Apple Pencil 實時手寫與卡點監測 Demo</title>
+  <title>InkSight AI - Apple Pencil 實時手寫與 Gemini AI 批改 Demo</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
@@ -17,9 +17,12 @@
   <header class="bg-[#1A2238] text-white px-6 py-3 flex justify-between items-center shadow-md">
     <div class="flex items-center gap-2">
       <div class="font-black text-xl tracking-tight">InkSight<span class="text-indigo-400">.AI</span></div>
-      <span class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full font-mono">GitHub.io Edge Engine</span>
+      <span class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full font-mono">Gemini Vision Engine</span>
     </div>
     <div class="flex items-center gap-3 text-xs">
+      <button onclick="setApiKey()" class="px-2.5 py-1.5 rounded-lg bg-slate-700 text-slate-200 hover:bg-slate-600 transition flex items-center gap-1 font-mono">
+        <i data-lucide="key" class="w-3.5 h-3.5"></i> <span id="key-status-text">設定 Gemini API Key</span>
+      </button>
       <button onclick="switchRole('student')" id="btn-role-student" class="px-3 py-1.5 rounded-lg bg-[#3B49DF] text-white font-bold transition">iPad 學生作答模式</button>
       <button onclick="switchRole('teacher')" id="btn-role-teacher" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-bold hover:bg-slate-700 transition">教師實時監控儀表板</button>
     </div>
@@ -30,27 +33,44 @@
 
     <!-- ================= 左側：iPad 學生作答畫板 ================= -->
     <section id="student-view" class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col space-y-4">
-      <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+      <div class="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-3">
         <div>
           <span class="text-xs font-bold text-[#3B49DF]">8A 數學班 · 王品皓 (#04)</span>
+          <!-- 正確無 $ 符號的數學公式排版 -->
           <h2 class="text-base font-extrabold text-slate-900">Q2. 配方法求解：<i>x</i><sup>2</sup> + 6<i>x</i> - 16 = 0</h2>
         </div>
-        <div class="flex gap-2">
-          <button id="tool-pen" onclick="setTool('pen')" class="px-3 py-1.5 bg-indigo-50 text-[#3B49DF] border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button id="tool-pen" onclick="setTool('pen')" class="px-2.5 py-1.5 bg-indigo-50 text-[#3B49DF] border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1">
             <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i> 鋼筆
           </button>
-          <button id="tool-eraser" onclick="setTool('eraser')" class="px-3 py-1.5 bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1">
-            <i data-lucide="eraser" class="w-3.5 h-3.5"></i> 板擦/塗改
+          <button id="tool-eraser" onclick="setTool('eraser')" class="px-2.5 py-1.5 bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1">
+            <i data-lucide="eraser" class="w-3.5 h-3.5"></i> 板擦
           </button>
-          <button onclick="clearCanvas()" class="px-3 py-1.5 bg-rose-50 text-rose-600 border border-rose-100 rounded-lg text-xs font-bold">清空</button>
+          <button onclick="clearCanvas()" class="px-2.5 py-1.5 bg-rose-50 text-rose-600 border border-rose-100 rounded-lg text-xs font-bold">清空</button>
+          
+          <!-- AI 提交批改按鈕 -->
+          <button onclick="analyzeHandwritingAndGrade()" class="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition flex items-center gap-1 shadow-sm">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> 提交 AI 批改
+          </button>
         </div>
       </div>
 
-      <!-- Canvas 繪圖區域 -->
+      <!-- Canvas 繪圖區域與提示 overlay -->
       <div class="relative flex-1 min-h-[420px] bg-[#FAF8F5] rounded-xl border border-slate-200 overflow-hidden shadow-inner">
         <canvas id="pencil-canvas" class="w-full h-full block"></canvas>
+        
+        <!-- 思考卡點警告 -->
         <div id="pause-warning" class="hidden absolute top-4 right-4 bg-rose-500 text-white text-xs px-3 py-1.5 rounded-lg font-bold shadow-lg animate-bounce flex items-center gap-1.5">
           <i data-lucide="alert-circle" class="w-4 h-4"></i> 偵測到思考滯留中...
+        </div>
+
+        <!-- AI 批改結果提示 Banner -->
+        <div id="grade-result-banner" class="hidden absolute bottom-4 left-4 right-4 p-3.5 rounded-xl text-xs font-bold shadow-lg transition-all flex items-center justify-between z-10">
+          <div class="flex items-center gap-2">
+            <span id="grade-icon"></span>
+            <span id="grade-text"></span>
+          </div>
+          <button onclick="document.getElementById('grade-result-banner').classList.add('hidden')" class="text-xs opacity-70 hover:opacity-100">關閉</button>
         </div>
       </div>
 
@@ -106,9 +126,9 @@
       <div class="bg-[#1A2238] text-white rounded-2xl p-5 shadow-sm space-y-3">
         <div class="flex justify-between items-center border-b border-slate-700 pb-2">
           <span class="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
-            <i data-lucide="brain-circuit" class="w-4 h-4"></i> InkSight AI 實時卡點分析
+            <i data-lucide="brain-circuit" class="w-4 h-4"></i> InkSight AI 實時卡點與批改分析
           </span>
-          <span class="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded">PDPO 加密</span>
+          <span class="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-mono">Gemini Vision</span>
         </div>
 
         <div id="ai-status-card" class="bg-white/5 p-3.5 rounded-xl border border-white/10 space-y-1.5 text-xs">
@@ -126,22 +146,43 @@
   </main>
 
   <script>
-    // State & Broadcast Channel API Setup (跨分頁通信)
+    // State & Broadcast Channel API Setup
     const channel = new BroadcastChannel('inksight-telemetry-channel');
     let currentRole = 'student';
     let currentTool = 'pen';
     let isDrawing = false;
     let lastPoint = null;
+    let geminiApiKey = localStorage.getItem('GEMINI_API_KEY') || '';
     
     // Telemetry Trackers
     let currentPressure = 0;
     let pauseSeconds = 0;
     let eraseCount = 0;
-    let pauseTimer = null;
     let lastMoveTime = Date.now();
 
     const canvas = document.getElementById('pencil-canvas');
     const ctx = canvas.getContext('2d');
+
+    // 初始化 API Key 狀態提示
+    function updateKeyStatusUI() {
+      const keyStatusText = document.getElementById('key-status-text');
+      if (geminiApiKey) {
+        keyStatusText.innerText = "Gemini Key 已設定";
+        keyStatusText.classList.add('text-emerald-400');
+      } else {
+        keyStatusText.innerText = "設定 Gemini API Key";
+        keyStatusText.classList.remove('text-emerald-400');
+      }
+    }
+
+    function setApiKey() {
+      const key = prompt("請輸入您的 Google Gemini API Key（若留空將使用本地模擬測試）：", geminiApiKey);
+      if (key !== null) {
+        geminiApiKey = key.trim();
+        localStorage.setItem('GEMINI_API_KEY', geminiApiKey);
+        updateKeyStatusUI();
+      }
+    }
 
     // Resizing Canvas
     function resizeCanvas() {
@@ -154,7 +195,6 @@
     function redrawBackground() {
       ctx.fillStyle = '#FAF8F5';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      // 繪製橫線格
       ctx.strokeStyle = '#E2E8F0';
       ctx.lineWidth = 1;
       for (let y = 40; y < canvas.height; y += 32) {
@@ -166,7 +206,7 @@
     }
 
     window.addEventListener('resize', resizeCanvas);
-    setTimeout(resizeCanvas, 100);
+    setTimeout(() => { resizeCanvas(); updateKeyStatusUI(); }, 100);
 
     // ================= Apple Pencil Pointer Event Handling =================
     canvas.addEventListener('pointerdown', (e) => {
@@ -190,7 +230,6 @@
 
       if (currentTool === 'pen') {
         ctx.strokeStyle = '#1A2238';
-        // 根據 Apple Pencil 壓感調節筆劃粗細
         const pressure = e.pressure > 0 ? e.pressure : 0.5;
         ctx.lineWidth = pressure * 6 + 1;
         ctx.lineCap = 'round';
@@ -204,7 +243,6 @@
       ctx.stroke();
       lastPoint = currentPoint;
 
-      // 發送即時筆跡與 telemetry 數據
       sendTelemetry({
         type: 'draw',
         x: currentPoint.x,
@@ -232,7 +270,6 @@
     function resetPauseTimer() {
       lastMoveTime = Date.now();
       if (pauseSeconds >= 1.5) {
-        // 從停頓中恢復
         pauseSeconds = 0;
         document.getElementById('pause-warning').classList.add('hidden');
         updateAIDiagnosis('normal');
@@ -270,11 +307,11 @@
       const eraserBtn = document.getElementById('tool-eraser');
 
       if (tool === 'pen') {
-        penBtn.className = "px-3 py-1.5 bg-indigo-50 text-[#3B49DF] border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1";
-        eraserBtn.className = "px-3 py-1.5 bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1";
+        penBtn.className = "px-2.5 py-1.5 bg-indigo-50 text-[#3B49DF] border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1";
+        eraserBtn.className = "px-2.5 py-1.5 bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1";
       } else {
-        eraserBtn.className = "px-3 py-1.5 bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1";
-        penBtn.className = "px-3 py-1.5 bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1";
+        eraserBtn.className = "px-2.5 py-1.5 bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1";
+        penBtn.className = "px-2.5 py-1.5 bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1";
         eraseCount++;
         document.getElementById('val-erase').innerText = `${eraseCount} 次`;
         sendTelemetry({ type: 'erase_increment', eraseCount: eraseCount });
@@ -297,7 +334,7 @@
       if (state === 'block') {
         title.innerText = "🚨 嚴重卡關：停頓超過 3 秒";
         title.className = "font-bold text-rose-400";
-        desc.innerText = "學生在配方法第二步（移項與平方展開）停頓過久，筆尖無移動，可能對等式平衡概念不理解。";
+        desc.innerText = "學生在配方法運算過程中停頓過久，可能對移項或配方開平方運算不理解。";
         scriptBox.classList.remove('hidden');
       } else if (state === 'stuck') {
         title.innerText = "⚠️ 輕度猶豫：微幅停滯中";
@@ -309,6 +346,136 @@
         title.className = "font-bold text-emerald-400";
         desc.innerText = "學生正在進行正常的計算推導，未偵測到明顯概念停滯。";
         scriptBox.classList.add('hidden');
+      }
+    }
+
+    // ================= AI 字跡解析與答案判定 =================
+    async function analyzeHandwritingAndGrade() {
+      const banner = document.getElementById('grade-result-banner');
+      const icon = document.getElementById('grade-icon');
+      const text = document.getElementById('grade-text');
+
+      banner.className = "absolute bottom-4 left-4 right-4 p-3.5 rounded-xl text-xs font-bold shadow-lg bg-indigo-600 text-white flex items-center justify-between z-10";
+      icon.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>`;
+      text.innerText = "Gemini AI 正在解析手寫字跡與推導步驟...";
+      banner.classList.remove('hidden');
+      lucide.createIcons();
+
+      const imageBase64 = canvas.toDataURL('image/png');
+
+      try {
+        let result;
+        if (geminiApiKey) {
+          result = await callGeminiVisionAPI(imageBase64);
+        } else {
+          result = await simulateLocalAIVision(imageBase64);
+        }
+
+        if (result.isCorrect) {
+          banner.className = "absolute bottom-4 left-4 right-4 p-3.5 rounded-xl text-xs font-bold shadow-lg bg-emerald-500 text-white flex items-center justify-between z-10 animate-bounce";
+          icon.innerHTML = `<i data-lucide="check-circle-2" class="w-5 h-5"></i>`;
+          text.innerText = `答案正確！辨識結果：${result.recognizedText} (${result.feedback})`;
+        } else {
+          banner.className = "absolute bottom-4 left-4 right-4 p-3.5 rounded-xl text-xs font-bold shadow-lg bg-rose-500 text-white flex items-center justify-between z-10";
+          icon.innerHTML = `<i data-lucide="x-circle" class="w-5 h-5"></i>`;
+          text.innerText = `答案錯誤！辨識結果：${result.recognizedText} (${result.feedback})`;
+        }
+
+        updateAIDiagnosisPostGrading(result);
+
+      } catch (error) {
+        console.error(error);
+        banner.className = "absolute bottom-4 left-4 right-4 p-3.5 rounded-xl text-xs font-bold shadow-lg bg-slate-800 text-white flex items-center justify-between z-10";
+        icon.innerHTML = `<i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400"></i>`;
+        text.innerText = `解析失敗：${error.message || '請檢查 API Key 或網絡狀態'}`;
+      }
+      lucide.createIcons();
+    }
+
+    // 呼叫 Gemini Vision API (1.5 Flash)
+    async function callGeminiVisionAPI(imageBase64) {
+      const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, "");
+
+      const payload = {
+        contents: [
+          {
+            parts: [
+              {
+                text: "這是學生求解二次方程 x^2 + 6x - 16 = 0 的手寫筆跡過程。請辨識圖像中的答案與步驟。本題正確解答為 x = 2 與 x = -8。請只返回標準 JSON 格式：{\"isCorrect\": boolean, \"recognizedText\": \"辨識到的最終答案\", \"feedback\": \"簡短評語\"}"
+              },
+              {
+                inline_data: {
+                  mime_type: "image/png",
+                  data: cleanBase64
+                }
+              }
+            ]
+          }
+        ],
+        generationConfig: {
+          response_mime_type: "application/json",
+          temperature: 0.1
+        }
+      };
+
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${geminiApiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        }
+      );
+
+      if (!response.ok) {
+        const errData = await response.json();
+        throw new Error(errData.error?.message || `HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      const rawText = data.candidates[0].content.parts[0].text;
+      return JSON.parse(rawText);
+    }
+
+    // 本地測試模擬 API
+    function simulateLocalAIVision(imageBase64) {
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          const isCorrectDemo = eraseCount < 3;
+          if (isCorrectDemo) {
+            resolve({
+              isCorrect: true,
+              recognizedText: "x = 2, x = -8",
+              feedback: "配方法步驟完整，運算準確"
+            });
+          } else {
+            resolve({
+              isCorrect: false,
+              recognizedText: "x = 2 (漏解)",
+              feedback: "平方根開方時漏掉負數解 (±5)"
+            });
+          }
+        }, 1000);
+      });
+    }
+
+    // 批改後更新右側 AI 診斷欄位
+    function updateAIDiagnosisPostGrading(result) {
+      const title = document.getElementById('ai-status-title');
+      const desc = document.getElementById('ai-status-desc');
+      const scriptBox = document.getElementById('ai-script-box');
+
+      if (result.isCorrect) {
+        title.innerText = "✅ 批改完成：解答正確";
+        title.className = "font-bold text-emerald-400";
+        desc.innerText = `辨識內容：${result.recognizedText}。學生已完整掌握配方法與二次方程解法。`;
+        scriptBox.classList.add('hidden');
+      } else {
+        title.innerText = "❌ 批改完成：計算出錯";
+        title.className = "font-bold text-rose-400";
+        desc.innerText = `辨識內容：${result.recognizedText}。${result.feedback}`;
+        scriptBox.classList.remove('hidden');
+        document.getElementById('ai-script-text').innerText = "「提示學生：當 (x+3)² = 25 時，兩邊開平方根應記得加上正負號 (±)。」";
       }
     }
 
@@ -340,7 +507,7 @@
       } else {
         teacherBtn.className = "px-3 py-1.5 rounded-lg bg-[#3B49DF] text-white font-bold transition";
         studentBtn.className = "px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-bold hover:bg-slate-700 transition";
-        alert('已切換為教師視角。可在另一個 iPad 或視窗打開同一 GitHub.io 頁面進行跨螢幕實時遙測展示！');
+        alert('已切換為教師視角。可在另一個視窗開啟同一頁面展現跨裝置遙測數據！');
       }
     }
 
